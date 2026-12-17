@@ -3,23 +3,23 @@
 return [
 
     // Turn the whole package off without uninstalling it.
-    'enabled' => env('PULZARY_ENABLED', true),
+    'enabled' => env('EKLUNDLABS_MONITORING_ENABLED', true),
 
-    // Where your Pulzary server runs. It can be on any machine your app can reach.
-    'url' => env('PULZARY_URL', 'http://127.0.0.1:7070'),
+    // Where your Eklund Labs Monitoring server runs. It can be on any machine your app can reach.
+    'url' => env('EKLUNDLABS_MONITORING_URL', 'http://127.0.0.1:7070'),
 
     // The site's key, from its page in the dashboard. The key decides which
-    // site the data belongs to. Check it with: php artisan pulzary:test
-    'token' => env('PULZARY_KEY'),
+    // site the data belongs to. Check it with: php artisan eklundlabs-monitoring:test
+    'token' => env('EKLUNDLABS_MONITORING_KEY'),
 
     // Sent along for reference. The dashboard names the site itself.
     'app' => env('APP_NAME', 'laravel'),
     // Lets you tell production, staging and local apart within one site.
-    'env' => env('PULZARY_ENV', env('APP_ENV', 'production')),
+    'env' => env('EKLUNDLABS_MONITORING_ENV', env('APP_ENV', 'production')),
 
     // Share of successful requests to keep (0.0 - 1.0). Failed requests,
     // requests with exceptions and slow requests are always kept.
-    'sample_rate' => (float) env('PULZARY_SAMPLE_RATE', 1.0),
+    'sample_rate' => (float) env('EKLUNDLABS_MONITORING_SAMPLE_RATE', 1.0),
     'always_keep_slower_than_ms' => 1000,
 
     'capture' => [
@@ -55,7 +55,7 @@ return [
         'horizon:*',
         'schedule:run',
         'schedule:work',
-        'pulzary:*',
+        'eklundlabs-monitoring:*',
         'octane:*',
         'reverb:*',
         'tinker',
@@ -74,7 +74,7 @@ return [
         'bootstrapping:',
         'creating:',
         'composing:',
-        'Pulzary\\',
+        'EklundLabs\\Monitoring\\',
     ],
 
     // Hard cap so one runaway request can't build a huge payload.

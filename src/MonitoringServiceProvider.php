@@ -1,22 +1,22 @@
 <?php
 
-namespace Pulzary\Laravel;
+namespace EklundLabs\Monitoring;
 
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 
-class PulzaryServiceProvider extends ServiceProvider
+class MonitoringServiceProvider extends ServiceProvider
 {
     private const LOG_LEVELS = ['debug' => 0, 'info' => 1, 'notice' => 2, 'warning' => 3, 'error' => 4, 'critical' => 5, 'alert' => 6, 'emergency' => 7];
 
     public function register(): void
     {
-        $this->mergeConfigFrom(__DIR__ . '/../config/pulzary.php', 'pulzary');
+        $this->mergeConfigFrom(__DIR__ . '/../config/eklundlabs-monitoring.php', 'eklundlabs-monitoring');
 
         $this->app->singleton(Recorder::class, function ($app) {
-            $c = $app['config']['pulzary'];
+            $c = $app['config']['eklundlabs-monitoring'];
             $t = $c['transport'] ?? [];
             return new Recorder(
                 new Transport(
@@ -40,12 +40,12 @@ class PulzaryServiceProvider extends ServiceProvider
     public function boot(): void
     {
         if ($this->app->runningInConsole()) {
-            $this->publishes([__DIR__ . '/../config/pulzary.php' => config_path('pulzary.php')], 'pulzary-config');
+            $this->publishes([__DIR__ . '/../config/eklundlabs-monitoring.php' => config_path('eklundlabs-monitoring.php')], 'eklundlabs-monitoring-config');
             // registered before the checks below, so it can explain a missing key
             $this->commands([Console\TestCommand::class]);
         }
 
-        $config = $this->app['config']['pulzary'];
+        $config = $this->app['config']['eklundlabs-monitoring'];
         if (! ($config['enabled'] ?? false) || empty($config['token'])) {
             return;
         }
@@ -193,7 +193,7 @@ class PulzaryServiceProvider extends ServiceProvider
                     'job_trace_id' => $jobId,
                     'delay' => $payload['delay'] ?? null,
                 ], fn ($v) => $v !== null));
-                return ['pulzary' => ['id' => $jobId, 'parent' => $r->currentId()]];
+                return ['eklundlabs-monitoring' => ['id' => $jobId, 'parent' => $r->currentId()]];
             } catch (\Throwable) {
                 return [];
             }
@@ -202,11 +202,11 @@ class PulzaryServiceProvider extends ServiceProvider
         $events->listen(\Illuminate\Queue\Events\JobProcessing::class, self::safe(function ($e) use ($r) {
             $payload = $e->job->payload();
             $attempt = $e->job->attempts();
-            $id = $payload['pulzary']['id'] ?? null;
+            $id = $payload['eklundlabs-monitoring']['id'] ?? null;
             if ($id && $attempt > 1) {
                 $id .= '-' . $attempt;
             }
-            $r->start('job', $e->job->resolveName(), null, $id, $payload['pulzary']['parent'] ?? $r->currentId(), [
+            $r->start('job', $e->job->resolveName(), null, $id, $payload['eklundlabs-monitoring']['parent'] ?? $r->currentId(), [
                 'queue' => $e->job->getQueue(),
                 'connection' => $e->connectionName,
                 'attempt' => $attempt,

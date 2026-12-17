@@ -1,31 +1,31 @@
-# Pulzary for Laravel
+# Eklund Labs Monitoring for Laravel
 
 Sends requests, jobs, commands, scheduled tasks, queries, cache calls, outgoing
 HTTP, mail, notifications, events, logs and exceptions from a Laravel app to a
-self-hosted Pulzary server.
+self-hosted Eklund Labs Monitoring server.
 
 Works with Laravel 10 to 13 on PHP 8.1 or newer.
 
 ## Install
 
 ```sh
-composer require eklundlabs/pulzary-laravel
+composer require eklundlabs/monitoring-laravel
 ```
 
-Add a site in the Pulzary dashboard and copy its URL and key into `.env`:
+Add a site in the Eklund Labs Monitoring dashboard and copy its URL and key into `.env`:
 
 ```env
-PULZARY_URL=https://pulzary.example.com
-PULZARY_KEY=pz_…
+EKLUNDLABS_MONITORING_URL=https://monitoring.example.com
+EKLUNDLABS_MONITORING_KEY=elm_…
 ```
 
 Then check the connection:
 
 ```sh
-php artisan pulzary:test
+php artisan eklundlabs-monitoring:test
 ```
 
-`pulzary:test` sends a ping with the key and tells you what's wrong if it
+`eklundlabs-monitoring:test` sends a ping with the key and tells you what's wrong if it
 fails: wrong key, unreachable server, or a cached config that still has old
 values. The site's page in the dashboard switches to "Connection established"
 as soon as the ping or the first data arrives.
@@ -34,17 +34,17 @@ as soon as the ping or the first data arrives.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `PULZARY_URL` | `http://127.0.0.1:7070` | Where your Pulzary server runs |
-| `PULZARY_KEY` | none | The site's key. It decides which site the data belongs to |
-| `PULZARY_ENV` | `APP_ENV` | Tells production, staging and local apart within one site |
-| `PULZARY_SAMPLE_RATE` | `1.0` | Share of successful requests to keep. Failed, slow and exception-throwing requests are always kept |
-| `PULZARY_ENABLED` | `true` | Turns the package off without uninstalling it |
+| `EKLUNDLABS_MONITORING_URL` | `http://127.0.0.1:7070` | Where your Eklund Labs Monitoring server runs |
+| `EKLUNDLABS_MONITORING_KEY` | none | The site's key. It decides which site the data belongs to |
+| `EKLUNDLABS_MONITORING_ENV` | `APP_ENV` | Tells production, staging and local apart within one site |
+| `EKLUNDLABS_MONITORING_SAMPLE_RATE` | `1.0` | Share of successful requests to keep. Failed, slow and exception-throwing requests are always kept |
+| `EKLUNDLABS_MONITORING_ENABLED` | `true` | Turns the package off without uninstalling it |
 
 For everything else (what is captured, ignored paths and commands, timeouts),
 publish the config file:
 
 ```sh
-php artisan vendor:publish --tag=pulzary-config
+php artisan vendor:publish --tag=eklundlabs-monitoring-config
 ```
 
 ## What the package does to your app
@@ -53,7 +53,7 @@ php artisan vendor:publish --tag=pulzary-config
 - Sends after the response has gone to the user, gzip-compressed, with a
   1 s connect and 2 s total timeout. Queue workers send in batches.
 - If the server is unreachable, sending pauses for 30 s across all PHP
-  processes, so a dead Pulzary server costs your app nothing.
+  processes, so a dead Eklund Labs Monitoring server costs your app nothing.
 - Never throws: every listener is wrapped.
 - Query bindings are not sent by default, because they can hold personal data.
   Only the SQL with `?` placeholders leaves your app.
@@ -65,5 +65,5 @@ To try changes against a local app, point that app at your checkout with a
 path repository instead:
 
 ```json
-{ "type": "path", "url": "../pulzary-laravel" }
+{ "type": "path", "url": "../eklundlabs-monitoring" }
 ```

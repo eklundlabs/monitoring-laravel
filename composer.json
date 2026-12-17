@@ -1,6 +1,6 @@
 {
-    "name": "eklundlabs/pulzary-laravel",
-    "description": "Send requests, jobs, queries, events and exceptions from a Laravel app to a self-hosted Pulzary server.",
+    "name": "eklundlabs/monitoring-laravel",
+    "description": "Send requests, jobs, queries, events and exceptions from a Laravel app to Eklund Labs Monitoring.",
     "type": "library",
     "license": "MIT",
     "require": {
@@ -8,18 +8,18 @@
         "illuminate/support": "^10.0|^11.0|^12.0|^13.0"
     },
     "suggest": {
-        "ext-curl": "Faster, gzip-compressed delivery to the Pulzary server",
+        "ext-curl": "Faster, gzip-compressed delivery to the Eklund Labs Monitoring server",
         "ext-zlib": "Compresses batches before sending"
     },
     "autoload": {
         "psr-4": {
-            "Pulzary\\Laravel\\": "src/"
+            "EklundLabs\\Monitoring\\": "src/"
         }
     },
     "extra": {
         "laravel": {
             "providers": [
-                "Pulzary\\Laravel\\PulzaryServiceProvider"
+                "EklundLabs\\Monitoring\\MonitoringServiceProvider"
             ]
         }
     },
