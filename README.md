@@ -1,8 +1,8 @@
 # Eklund Labs Monitoring for Laravel
 
 Sends requests, jobs, commands, scheduled tasks, queries, cache calls, outgoing
-HTTP, mail, notifications, events, logs and exceptions from a Laravel app to a
-self-hosted Eklund Labs Monitoring server.
+HTTP, mail, notifications, events, logs and exceptions from a Laravel app to
+[Eklund Labs Monitoring](https://monitoring.eklundlabs.dev).
 
 Works with Laravel 10 to 13 on PHP 8.1 or newer.
 
@@ -12,10 +12,9 @@ Works with Laravel 10 to 13 on PHP 8.1 or newer.
 composer require eklundlabs/monitoring-laravel
 ```
 
-Add a site in the Eklund Labs Monitoring dashboard and copy its URL and key into `.env`:
+Add a site in Eklund Labs Monitoring and copy its key into `.env`:
 
 ```env
-EKLUNDLABS_MONITORING_URL=https://monitoring.example.com
 EKLUNDLABS_MONITORING_KEY=elm_…
 ```
 
@@ -34,7 +33,7 @@ as soon as the ping or the first data arrives.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `EKLUNDLABS_MONITORING_URL` | `http://127.0.0.1:7070` | Where your Eklund Labs Monitoring server runs |
+| `EKLUNDLABS_MONITORING_URL` | `https://monitoring.eklundlabs.dev` | Where to report. Only needed for a local copy of Monitoring |
 | `EKLUNDLABS_MONITORING_KEY` | none | The site's key. It decides which site the data belongs to |
 | `EKLUNDLABS_MONITORING_ENV` | `APP_ENV` | Tells production, staging and local apart within one site |
 | `EKLUNDLABS_MONITORING_SAMPLE_RATE` | `1.0` | Share of successful requests to keep. Failed, slow and exception-throwing requests are always kept |
@@ -53,7 +52,7 @@ php artisan vendor:publish --tag=eklundlabs-monitoring-config
 - Sends after the response has gone to the user, gzip-compressed, with a
   1 s connect and 2 s total timeout. Queue workers send in batches.
 - If the server is unreachable, sending pauses for 30 s across all PHP
-  processes, so a dead Eklund Labs Monitoring server costs your app nothing.
+  processes, so an unreachable Monitoring costs your app nothing.
 - Never throws: every listener is wrapped.
 - Query bindings are not sent by default, because they can hold personal data.
   Only the SQL with `?` placeholders leaves your app.

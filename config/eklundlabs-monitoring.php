@@ -5,8 +5,8 @@ return [
     // Turn the whole package off without uninstalling it.
     'enabled' => env('EKLUNDLABS_MONITORING_ENABLED', true),
 
-    // Where your Eklund Labs Monitoring server runs. It can be on any machine your app can reach.
-    'url' => env('EKLUNDLABS_MONITORING_URL', 'http://127.0.0.1:7070'),
+    // Only needed to report somewhere else, such as a local copy of Monitoring.
+    'url' => env('EKLUNDLABS_MONITORING_URL', 'https://monitoring.eklundlabs.dev'),
 
     // The site's key, from its page in the dashboard. The key decides which
     // site the data belongs to. Check it with: php artisan eklundlabs-monitoring:test
