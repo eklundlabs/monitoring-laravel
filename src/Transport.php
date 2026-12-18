@@ -39,7 +39,7 @@ class Transport
             $headers = [
                 'Content-Type: application/json',
                 'Authorization: Bearer ' . $this->token,
-                'User-Agent: eklundlabs-monitoring/0.2',
+                'User-Agent: eklundlabs-monitoring/0.4',
             ];
             if (function_exists('gzencode') && strlen($json) > 1024) {
                 $gz = gzencode($json, 6);
@@ -81,7 +81,7 @@ class Transport
             'Content-Type: application/json',
             'Accept: application/json',
             'Authorization: Bearer ' . $this->token,
-            'User-Agent: eklundlabs-monitoring/0.2',
+            'User-Agent: eklundlabs-monitoring/0.4',
         ];
         $status = 0;
         $error = null;

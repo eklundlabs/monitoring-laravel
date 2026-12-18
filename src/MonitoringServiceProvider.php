@@ -42,7 +42,7 @@ class MonitoringServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->publishes([__DIR__ . '/../config/eklundlabs-monitoring.php' => config_path('eklundlabs-monitoring.php')], 'eklundlabs-monitoring-config');
             // registered before the checks below, so it can explain a missing key
-            $this->commands([Console\TestCommand::class]);
+            $this->commands([Console\TestCommand::class, Console\InstallCommand::class]);
         }
 
         $config = $this->app['config']['eklundlabs-monitoring'];

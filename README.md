@@ -12,7 +12,18 @@ Works with Laravel 10 to 13 on PHP 8.1 or newer.
 composer require eklundlabs/monitoring-laravel
 ```
 
-Add a site in Eklund Labs Monitoring and copy its key into `.env`:
+Add a site in Eklund Labs Monitoring. Its setup page has a prompt to paste
+into a coding agent, which installs the package and connects it with a
+one-time setup code:
+
+```sh
+php artisan eklundlabs-monitoring:install elms_…
+```
+
+The command trades the code for the site's key, writes the key to `.env`, adds
+the variable to `.env.example` and sends a test ping.
+
+To set it up by hand instead, copy the site's key into `.env`:
 
 ```env
 EKLUNDLABS_MONITORING_KEY=elm_…
