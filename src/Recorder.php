@@ -30,6 +30,7 @@ class Recorder
         private int $batchSize = 50,
         private float $flushInterval = 2.0,
         private ?string $release = null,
+        private ?string $sdk = null,
     ) {
         $this->lastFlush = microtime(true);
     }
@@ -199,6 +200,7 @@ class Recorder
             'env' => $this->env,
             'host' => gethostname() ?: null,
             'release' => $this->release,
+            'sdk' => $this->sdk,
             'traces' => $traces,
         ]);
     }

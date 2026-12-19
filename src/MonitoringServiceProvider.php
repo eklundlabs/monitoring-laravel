@@ -34,8 +34,22 @@ class MonitoringServiceProvider extends ServiceProvider
                 (int) ($t['batch_size'] ?? 50),
                 (float) ($t['flush_interval'] ?? 2.0),
                 release: is_scalar($c['release'] ?? null) && (string) $c['release'] !== '' ? (string) $c['release'] : null,
+                sdk: self::sdk(),
             );
         });
+    }
+
+    /**
+     * This package and its installed version, as Composer recorded it, such
+     * as monitoring-laravel@0.5.0. Monitoring shows it on the site.
+     */
+    public static function sdk(): string
+    {
+        $version = \Composer\InstalledVersions::isInstalled('eklundlabs/monitoring-laravel')
+            ? (string) \Composer\InstalledVersions::getPrettyVersion('eklundlabs/monitoring-laravel')
+            : 'unknown';
+
+        return 'monitoring-laravel@' . ltrim($version, 'v');
     }
 
     public function boot(): void

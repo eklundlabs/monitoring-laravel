@@ -2,6 +2,7 @@
 
 namespace EklundLabs\Monitoring\Console;
 
+use EklundLabs\Monitoring\MonitoringServiceProvider;
 use EklundLabs\Monitoring\Transport;
 use Illuminate\Console\Command;
 
@@ -36,7 +37,7 @@ class TestCommand extends Command
             'host' => gethostname() ?: null,
             'php' => PHP_VERSION,
             'laravel' => app()->version(),
-            'package' => '0.1',
+            'sdk' => MonitoringServiceProvider::sdk(),
         ]);
 
         $status = $result['status'];
