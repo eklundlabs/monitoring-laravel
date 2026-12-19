@@ -47,6 +47,7 @@ as soon as the ping or the first data arrives.
 | `EKLUNDLABS_MONITORING_URL` | `https://monitoring.eklundlabs.dev` | Where to report. Only needed for a local copy of Monitoring |
 | `EKLUNDLABS_MONITORING_KEY` | none | The site's key. It decides which site the data belongs to |
 | `EKLUNDLABS_MONITORING_ENV` | `APP_ENV` | Tells production, staging and local apart within one site |
+| `EKLUNDLABS_MONITORING_RELEASE` | none | The version of your code, such as a git sha. Monitoring creates the release the first time it sees it |
 | `EKLUNDLABS_MONITORING_SAMPLE_RATE` | `1.0` | Share of successful requests to keep. Failed, slow and exception-throwing requests are always kept |
 | `EKLUNDLABS_MONITORING_ENABLED` | `true` | Turns the package off without uninstalling it |
 

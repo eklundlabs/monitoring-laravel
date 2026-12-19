@@ -33,6 +33,7 @@ class MonitoringServiceProvider extends ServiceProvider
                 (int) ($c['max_spans_per_trace'] ?? 2000),
                 (int) ($t['batch_size'] ?? 50),
                 (float) ($t['flush_interval'] ?? 2.0),
+                release: is_scalar($c['release'] ?? null) && (string) $c['release'] !== '' ? (string) $c['release'] : null,
             );
         });
     }

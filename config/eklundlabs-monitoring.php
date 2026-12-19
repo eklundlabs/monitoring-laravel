@@ -16,6 +16,10 @@ return [
     'app' => env('APP_NAME', 'laravel'),
     // Lets you tell production, staging and local apart within one site.
     'env' => env('EKLUNDLABS_MONITORING_ENV', env('APP_ENV', 'production')),
+    // The version of your code, such as a git sha or "2.3.12". Monitoring marks
+    // each new one as a deploy and tells you which release an exception came
+    // from. Left out, nothing is guessed: there are just no releases.
+    'release' => env('EKLUNDLABS_MONITORING_RELEASE'),
 
     // Share of successful requests to keep (0.0 - 1.0). Failed requests,
     // requests with exceptions and slow requests are always kept.
