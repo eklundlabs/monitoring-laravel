@@ -17,6 +17,12 @@ class Recorder
 
     private float $lastFlush;
 
+    /** Log levels that are kept like exceptions: past the span limit and when sampling. */
+    private const ERROR_LEVELS = ['error', 'critical', 'alert', 'emergency'];
+
+    /** How many exceptions and error logs a trace may hold past the span limit. */
+    private const ERRORS_PAST_LIMIT = 500;
+
     /** @var array<int, true> exceptions already recorded in the current trace */
     private array $seenExceptions = [];
 
@@ -108,7 +114,10 @@ class Recorder
             return;
         }
         $i = array_key_last($this->stack);
-        if (count($this->stack[$i]['spans']) >= $this->maxSpans) {
+        $count = count($this->stack[$i]['spans']);
+        // a request that logs thousands of warnings must not hide its errors
+        $limit = self::isError($type, $meta) ? $this->maxSpans + self::ERRORS_PAST_LIMIT : $this->maxSpans;
+        if ($count >= $limit) {
             $this->stack[$i]['dropped_spans']++;
             return;
         }
@@ -176,7 +185,7 @@ class Recorder
             return true;
         }
         foreach ($t['spans'] as $s) {
-            if ($s['type'] === 'exception') {
+            if (self::isError($s['type'], $s['meta'] ?? [])) {
                 return true;
             }
         }
@@ -230,6 +239,13 @@ class Recorder
     {
         $base = function_exists('base_path') ? base_path() . DIRECTORY_SEPARATOR : '';
         return $base && str_starts_with($path, $base) ? substr($path, strlen($base)) : $path;
+    }
+
+    /** @param array<string, mixed> $meta */
+    private static function isError(string $type, array $meta): bool
+    {
+        return $type === 'exception'
+            || ($type === 'log' && in_array(strtolower((string) ($meta['level'] ?? '')), self::ERROR_LEVELS, true));
     }
 
     private static function compactTrace(\Throwable $e): string
