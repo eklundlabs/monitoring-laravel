@@ -26,6 +26,9 @@ class Recorder
     /** @var array<int, true> exceptions already recorded in the current trace */
     private array $seenExceptions = [];
 
+    /** Where in the buffer the trace that finished last waits, while nothing else has started. */
+    private ?int $lastFinished = null;
+
     public function __construct(
         private Transport $transport,
         private string $app,
@@ -68,6 +71,10 @@ class Recorder
     public function start(string $kind, string $name, ?float $startedAt = null, ?string $id = null, ?string $parentId = null, array $meta = []): string
     {
         $id ??= self::newId();
+        if (! $this->stack) {
+            $this->seenExceptions = [];
+        }
+        $this->lastFinished = null;
         $this->stack[] = [
             'id' => $id,
             'kind' => $kind,
@@ -129,9 +136,15 @@ class Recorder
         $this->stack[$i]['spans'][] = $span;
     }
 
+    /**
+     * Laravel reports what a command threw after the command has finished,
+     * so an exception that arrives when nothing is running belongs to the
+     * run that just ended, as long as it has not been sent yet.
+     */
     public function exception(\Throwable $e): void
     {
-        if (! $this->stack) {
+        $late = ! $this->stack && $this->lastFinished !== null && isset($this->buffer[$this->lastFinished]);
+        if (! $this->stack && ! $late) {
             return;
         }
         $key = spl_object_id($e);
@@ -139,12 +152,25 @@ class Recorder
             return;
         }
         $this->seenExceptions[$key] = true;
-        $this->span('exception', get_class($e), 0, [
+        $span = ['type' => 'exception', 'ts' => microtime(true), 'duration_ms' => 0.0, 'name' => get_class($e), 'meta' => array_filter([
             'message' => mb_substr($e->getMessage(), 0, 2000),
             'file' => self::relativePath($e->getFile()),
             'line' => $e->getLine(),
+            // the function it was thrown in
+            'function' => self::frameFunction($e->getTrace()[0] ?? []),
             'trace' => mb_substr(self::compactTrace($e), 0, 8000),
-        ]);
+        ], fn ($v) => $v !== null)];
+        if ($late) {
+            $this->buffer[$this->lastFinished]['spans'][] = $span;
+            return;
+        }
+        $this->span('exception', $span['name'], 0, $span['meta']);
+    }
+
+    /** Whether the trace that finished last is still here, so a late exception can join it. */
+    public function holdsLastFinished(): bool
+    {
+        return $this->lastFinished !== null && isset($this->buffer[$this->lastFinished]);
     }
 
     /** Close the innermost trace and queue it for sending. */
@@ -166,12 +192,14 @@ class Recorder
         if (! $t['meta']) {
             unset($t['meta']);
         }
-        if (! $this->stack) {
-            $this->seenExceptions = [];
-        }
-
+        $this->lastFinished = null;
         if ($this->keep($t)) {
             $this->buffer[] = $t;
+            $this->lastFinished = $this->stack ? null : array_key_last($this->buffer);
+        }
+        // never hold more than a few batches, whoever forgets to flush
+        if (count($this->buffer) >= $this->batchSize * 4) {
+            $this->flush(true);
         }
     }
 
@@ -246,6 +274,22 @@ class Recorder
     {
         return $type === 'exception'
             || ($type === 'log' && in_array(strtolower((string) ($meta['level'] ?? '')), self::ERROR_LEVELS, true));
+    }
+
+    /**
+     * The function a stack frame names, as Class::method, or null for a
+     * closure or the top of a script, which have no name worth showing.
+     *
+     * @param array<string, mixed> $frame
+     */
+    public static function frameFunction(array $frame): ?string
+    {
+        $function = (string) ($frame['function'] ?? '');
+        if ($function === '' || str_contains($function, '{closure')) {
+            return null;
+        }
+        $class = (string) ($frame['class'] ?? '');
+        return mb_substr($class === '' ? $function : $class . '::' . $function, 0, 300);
     }
 
     private static function compactTrace(\Throwable $e): string

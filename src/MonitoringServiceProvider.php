@@ -80,19 +80,48 @@ class MonitoringServiceProvider extends ServiceProvider
             $this->watchLogs($recorder, $events, $config);
             $this->watchExceptions($recorder);
 
-            // anything still buffered when the process ends
+            // A run still open when the process ends never finished by itself:
+            // PHP died of a fatal error, or the code called exit().
             register_shutdown_function(static function () use ($recorder) {
                 try {
-                    while ($recorder->isRecording()) {
-                        $recorder->finish();
-                    }
-                    $recorder->flush(true);
+                    self::finishAtShutdown($recorder, error_get_last());
                 } catch (\Throwable) {
                 }
             });
         } catch (\Throwable) {
             // never let monitoring break the app
         }
+    }
+
+    /**
+     * @param  array{type: int, message: string, file: string, line: int}|null  $error
+     */
+    private static function finishAtShutdown(Recorder $r, ?array $error): void
+    {
+        $fatal = $error !== null && ($error['type'] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR)) !== 0;
+
+        while ($current = $r->current()) {
+            // Laravel reports a fatal error itself when it can; this is for when it could not
+            if ($fatal && ! array_filter($current['spans'], fn ($s) => $s['type'] === 'exception')) {
+                $r->span('exception', 'FatalError', 0, [
+                    'message' => mb_substr((string) $error['message'], 0, 2000),
+                    'file' => Recorder::relativePath((string) $error['file']),
+                    'line' => (int) $error['line'],
+                ]);
+            }
+            if ($current['kind'] === 'request') {
+                if ($current['name'] === 'pending') {
+                    $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+                    $r->update(['name' => ($_SERVER['REQUEST_METHOD'] ?? 'GET') . ' unknown', 'meta' => array_filter(['url' => $path])]);
+                }
+                $code = $fatal ? 500 : (http_response_code() ?: 500);
+                $r->finish((string) ($current['status'] ?? $code));
+            } else {
+                // 'exited': the code called exit(), and PHP does not say with which code
+                $r->finish($fatal ? 'failed' : 'exited');
+            }
+        }
+        $r->flush(true);
     }
 
     /** Run a listener, swallowing anything it throws. */
@@ -248,6 +277,19 @@ class MonitoringServiceProvider extends ServiceProvider
             $events->listen(\Illuminate\Queue\Events\JobReleasedAfterException::class, self::safe(fn ($e) => $finishJob('released')));
         }
         $events->listen(\Illuminate\Queue\Events\JobExceptionOccurred::class, self::safe(fn ($e) => $r->exception($e->exception)));
+        // The worker kills itself right after this, so the attempt is closed
+        // here. When it was the last attempt, JobFailed has closed it already.
+        if (class_exists(\Illuminate\Queue\Events\JobTimedOut::class)) {
+            $events->listen(\Illuminate\Queue\Events\JobTimedOut::class, self::safe(function ($e) use ($r, $finishJob) {
+                if (($r->current()['kind'] ?? null) !== 'job') {
+                    return;
+                }
+                $r->update(['meta' => ['timed_out' => true]]);
+                $finishJob('failed', class_exists(\Illuminate\Queue\TimeoutExceededException::class)
+                    ? \Illuminate\Queue\TimeoutExceededException::forJob($e->job)
+                    : null);
+            }));
+        }
 
         // idle workers still send what they have; stopping workers send everything
         $events->listen(\Illuminate\Queue\Events\Looping::class, self::safe(fn () => $r->isRecording() ?: $r->flush()));
@@ -258,7 +300,8 @@ class MonitoringServiceProvider extends ServiceProvider
 
     private function watchConsole(Recorder $r, Dispatcher $events, array $config): void
     {
-        $ignored = fn (?string $name) => ! $name || Str::is($config['ignore_commands'] ?? [], $name);
+        // schedule:finish only reports a background task's result, which is recorded below
+        $ignored = fn (?string $name) => ! $name || $name === 'schedule:finish' || Str::is($config['ignore_commands'] ?? [], $name);
 
         $events->listen(\Illuminate\Console\Events\CommandStarting::class, self::safe(function ($e) use ($r, $ignored) {
             if (! $ignored($e->command)) {
@@ -272,19 +315,39 @@ class MonitoringServiceProvider extends ServiceProvider
             }
             $r->update(['meta' => ['exit_code' => $e->exitCode]]);
             $r->finish($e->exitCode === 0 ? 'processed' : 'failed');
-            $r->flush(true);
+            // Laravel reports what a failed command threw after this event,
+            // so the run waits for it and is sent when the process ends.
+            if ($e->exitCode === 0 || ! $r->holdsLastFinished()) {
+                $r->flush(true);
+            }
         }));
 
-        $taskName = fn ($task) => $task->description ?: ($task->command ? trim(Str::after($task->command, 'artisan')) : 'Closure');
+        // the command as written in the schedule, without the "'php' 'artisan'" in front
+        $taskName = fn ($task) => $task->description ?: ($task->command ? rtrim(ltrim(Str::after($task->command, 'artisan'), " '\"")) : 'Closure');
         $events->listen(\Illuminate\Console\Events\ScheduledTaskStarting::class, self::safe(function ($e) use ($r, $taskName) {
             $r->start('scheduled', $taskName($e->task), null, null, null, ['expression' => $e->task->expression]);
         }));
         $events->listen(\Illuminate\Console\Events\ScheduledTaskFinished::class, self::safe(function ($e) use ($r) {
-            if (($r->current()['kind'] ?? null) === 'scheduled') {
-                $r->finish(($e->task->exitCode ?? 0) === 0 ? 'processed' : 'failed');
-                $r->flush(true);
+            if (($r->current()['kind'] ?? null) !== 'scheduled') {
+                return;
             }
+            // a background task has only been started here: how it went is
+            // known when schedule:finish reports it, below
+            if ($e->task->runInBackground ?? false) {
+                $r->discard();
+                return;
+            }
+            $r->finish(($e->task->exitCode ?? 0) === 0 ? 'processed' : 'failed');
+            $r->flush(true);
         }));
+        if (class_exists(\Illuminate\Console\Events\ScheduledBackgroundTaskFinished::class)) {
+            $events->listen(\Illuminate\Console\Events\ScheduledBackgroundTaskFinished::class, self::safe(function ($e) use ($r, $taskName) {
+                $exitCode = $e->task->exitCode ?? 0;
+                $r->start('scheduled', $taskName($e->task), null, null, null, ['expression' => $e->task->expression, 'background' => true, 'exit_code' => $exitCode]);
+                $r->finish($exitCode === 0 ? 'processed' : 'failed');
+                $r->flush(true);
+            }));
+        }
         $events->listen(\Illuminate\Console\Events\ScheduledTaskFailed::class, self::safe(function ($e) use ($r) {
             if (($r->current()['kind'] ?? null) === 'scheduled') {
                 $r->exception($e->exception);
@@ -317,13 +380,20 @@ class MonitoringServiceProvider extends ServiceProvider
         }));
     }
 
-    /** First stack frame outside vendor/ — the line in your code that ran it. */
+    /**
+     * First stack frame outside vendor/: the line in your code that ran it,
+     * and the function that line is in, such as App\Services\Sync::syncMany.
+     *
+     * @return array{0: string, 1: int, 2: ?string}|null
+     */
     private static function callerLocation(): ?array
     {
-        foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 60) as $f) {
+        $frames = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 60);
+        foreach ($frames as $i => $f) {
             $file = $f['file'] ?? null;
             if ($file && ! str_contains($file, DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR) && ! str_starts_with($file, __DIR__)) {
-                return [Recorder::relativePath($file), $f['line'] ?? 0];
+                // a frame names the function it calls; the one it is in is named by the next frame
+                return [Recorder::relativePath($file), $f['line'] ?? 0, Recorder::frameFunction($frames[$i + 1] ?? [])];
             }
         }
         return null;
@@ -406,12 +476,37 @@ class MonitoringServiceProvider extends ServiceProvider
                 : strtok($url, '?');
             return $request->method() . ' ' . $clean;
         };
-        $events->listen(\Illuminate\Http\Client\Events\ResponseReceived::class, self::safe(function ($e) use ($r, $describe) {
-            $seconds = $e->response->transferStats?->getTransferTime() ?? 0;
-            $r->span('http', $describe($e->request), $seconds * 1000, ['status' => $e->response->status()]);
+        // Laravel does not time a request that never got an answer, so the
+        // time it was sent is kept until it is answered or fails.
+        $sent = [];
+        $key = fn ($request) => $request->method() . ' ' . $request->url();
+        $waited = function ($request) use (&$sent, $key): ?float {
+            $start = isset($sent[$k = $key($request)]) ? array_shift($sent[$k]) : null;
+            if (isset($sent[$k]) && ! $sent[$k]) {
+                unset($sent[$k]);
+            }
+            return $start === null ? null : (microtime(true) - $start) * 1000;
+        };
+        if (class_exists(\Illuminate\Http\Client\Events\RequestSending::class)) {
+            $events->listen(\Illuminate\Http\Client\Events\RequestSending::class, self::safe(function ($e) use (&$sent, $key, $r) {
+                if ($r->isRecording() && count($sent) < 500) {
+                    $sent[$key($e->request)][] = microtime(true);
+                }
+            }));
+        }
+        $events->listen(\Illuminate\Http\Client\Events\ResponseReceived::class, self::safe(function ($e) use ($r, $describe, $waited) {
+            $waitedMs = $waited($e->request);
+            $seconds = $e->response->transferStats?->getTransferTime();
+            $r->span('http', $describe($e->request), $seconds !== null ? $seconds * 1000 : ($waitedMs ?? 0), ['status' => $e->response->status()]);
         }));
-        $events->listen(\Illuminate\Http\Client\Events\ConnectionFailed::class, self::safe(function ($e) use ($r, $describe) {
-            $r->span('http', $describe($e->request), 0, ['status' => 0, 'error' => 'connection failed']);
+        $events->listen(\Illuminate\Http\Client\Events\ConnectionFailed::class, self::safe(function ($e) use ($r, $describe, $waited) {
+            $meta = ['status' => 0, 'error' => 'connection failed'];
+            $reason = ($e->exception ?? null) instanceof \Throwable ? $e->exception->getMessage() : null;
+            if ($reason) {
+                // "cURL error 28: Operation timed out after 15002 milliseconds", without the URL and its query string
+                $meta['reason'] = mb_substr(trim((string) preg_replace('/\s*(\(see https?:\S+\))?\s*for\s+https?:\S+$/', '', $reason)), 0, 300);
+            }
+            $r->span('http', $describe($e->request), $waited($e->request) ?? 0, $meta);
         }));
     }
 
@@ -452,11 +547,22 @@ class MonitoringServiceProvider extends ServiceProvider
             if ((self::LOG_LEVELS[strtolower((string) $e->level)] ?? 0) < $threshold) {
                 return;
             }
-            // exceptions are recorded as their own spans
-            if (($e->context['exception'] ?? null) instanceof \Throwable) {
+            $level = strtolower((string) $e->level);
+            $exception = $e->context['exception'] ?? null;
+            // An exception logged as an error is recorded as the exception it
+            // is, once: Laravel's own reporting logs it this way too.
+            if ($exception instanceof \Throwable && self::LOG_LEVELS[$level] >= self::LOG_LEVELS['error']) {
+                $r->exception($exception);
                 return;
             }
-            $r->span('log', mb_substr((string) $e->message, 0, 1000), 0, ['level' => $e->level]);
+            $meta = ['level' => $level];
+            if ($loc = self::callerLocation()) {
+                [$meta['file'], $meta['line']] = $loc;
+                if ($loc[2] !== null) {
+                    $meta['function'] = $loc[2];
+                }
+            }
+            $r->span('log', mb_substr((string) $e->message, 0, 1000), 0, $meta);
         }));
     }
 
