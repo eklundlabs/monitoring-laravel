@@ -69,6 +69,9 @@ php artisan vendor:publish --tag=eklundlabs-monitoring-config
 - Query bindings are not sent by default, because they can hold personal data.
   Only the SQL with `?` placeholders leaves your app.
 - Outgoing HTTP URLs are sent without their query string.
+- An exception is sent with the lines of your code it passed: for up to eight
+  places in its stack trace, the line and the five on each side, so the issue
+  shows what failed. Code in `vendor/` is not sent.
 
 ## Working on the package
 

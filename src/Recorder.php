@@ -159,6 +159,7 @@ class Recorder
             // the function it was thrown in
             'function' => self::frameFunction($e->getTrace()[0] ?? []),
             'trace' => mb_substr(self::compactTrace($e), 0, 8000),
+            'sources' => self::sources($e) ?: null,
         ], fn ($v) => $v !== null)];
         if ($late) {
             $this->buffer[$this->lastFinished]['spans'][] = $span;
@@ -290,6 +291,85 @@ class Recorder
         }
         $class = (string) ($frame['class'] ?? '');
         return mb_substr($class === '' ? $function : $class . '::' . $function, 0, 300);
+    }
+
+    /** How many lines of code are sent above and below the line that failed. */
+    private const SOURCE_CONTEXT = 5;
+
+    /** How many places in the stack trace are sent with their code. */
+    private const MAX_SOURCES = 8;
+
+    /**
+     * The code around each place in the app's own code that the exception
+     * passed, so the issue shows the lines that failed: first where it was
+     * thrown, then each call on the way there. Code in vendor/ is left out,
+     * so an exception thrown there starts at the call that led to it. Each
+     * place says which frame of the stack trace it is, except where the
+     * exception was thrown, which the trace doesn't list.
+     *
+     * @return list<array{file: string, line: int, start: int, lines: list<string>, frame?: int}>
+     */
+    public static function sources(\Throwable $e): array
+    {
+        $places = [[null, $e->getFile(), $e->getLine()]];
+        foreach (array_slice($e->getTrace(), 0, 40) as $i => $frame) {
+            $places[] = [$i, $frame['file'] ?? null, $frame['line'] ?? null];
+        }
+        $sources = [];
+        $seen = [];
+        foreach ($places as [$frame, $file, $line]) {
+            if (count($sources) >= self::MAX_SOURCES) {
+                break;
+            }
+            if (! is_string($file) || ! is_int($line) || $line < 1) {
+                continue;
+            }
+            $relative = self::relativePath($file);
+            // outside the app, in vendor/, or code that was eval'd
+            if ($relative === $file || str_starts_with($relative, 'vendor' . DIRECTORY_SEPARATOR) || ! is_file($file)) {
+                continue;
+            }
+            // an error handler that throws lists the line it was thrown on
+            // again as a frame: the code is sent once, as that frame
+            $known = $seen["$file:$line"] ?? null;
+            if ($known !== null) {
+                $sources[$known] += ['frame' => $frame];
+                continue;
+            }
+            $source = self::linesAround($file, $relative, $line);
+            if ($source !== null) {
+                $seen["$file:$line"] = count($sources);
+                $sources[] = $frame === null ? $source : $source + ['frame' => $frame];
+            }
+        }
+        return $sources;
+    }
+
+    /** @return array{file: string, line: int, start: int, lines: list<string>}|null */
+    private static function linesAround(string $file, string $relative, int $line): ?array
+    {
+        try {
+            $reader = new \SplFileObject($file);
+            $start = max(1, $line - self::SOURCE_CONTEXT);
+            $reader->seek($start - 1);
+            $lines = [];
+            while (! $reader->eof() && count($lines) < $line - $start + 1 + self::SOURCE_CONTEXT) {
+                $text = rtrim((string) $reader->current(), "\r\n");
+                // a minified or generated file has nothing to read
+                $lines[] = mb_substr(mb_check_encoding($text, 'UTF-8') ? $text : '', 0, 300);
+                $reader->next();
+            }
+        } catch (\Throwable) {
+            return null;
+        }
+        // a file that ends with a newline reads as having one more, empty line
+        if ($reader->eof() && end($lines) === '' && count($lines) > $line - $start + 1) {
+            array_pop($lines);
+        }
+        if (count($lines) < $line - $start + 1) {
+            return null;
+        }
+        return ['file' => $relative, 'line' => $line, 'start' => $start, 'lines' => $lines];
     }
 
     private static function compactTrace(\Throwable $e): string
